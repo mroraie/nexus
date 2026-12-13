@@ -7,7 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .characters import dedupe_characters, parse_model_json, validate_characters
+from .characters import (
+    dedupe_characters,
+    link_relationship_traits,
+    parse_model_json,
+    validate_characters,
+)
 from .client import request_completion
 from .config import PROJECT_ROOT, Settings, load_settings
 from .errors import InputError
@@ -55,6 +60,7 @@ def extract_from_text(
     raw_response = request_completion(settings, prompt)
     payload = parse_model_json(raw_response)
     characters = dedupe_characters(validate_characters(payload))
+    characters = link_relationship_traits(characters)
     logger.info("Extracted %d character(s).", len(characters))
     return characters
 

@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Nexus API",
-    version="0.2.0",
-    description="OpenAI-compatible character extraction service.",
+    version="0.3.0",
+    description="OpenAI-compatible character and trait extraction service.",
 )
 
 _cors_origins = [
@@ -53,6 +53,26 @@ class ExtractRequest(BaseModel):
     text: str = Field(..., min_length=1, description="UTF-8 text to analyze.")
 
 
+TraitCategory = Literal[
+    "personality",
+    "appearance",
+    "age",
+    "gender",
+    "occupation",
+    "ability",
+    "relationship",
+    "other",
+]
+
+
+class Trait(BaseModel):
+    """An evidence-backed characteristic of a character."""
+
+    category: TraitCategory
+    value: str
+    evidence: str
+
+
 class Character(BaseModel):
     """A character returned by the extraction service."""
 
@@ -60,6 +80,7 @@ class Character(BaseModel):
     role: Literal["main", "secondary"]
     description: str
     aliases: list[str]
+    traits: list[Trait]
 
 
 class ExtractResponse(BaseModel):

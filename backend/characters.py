@@ -25,6 +25,39 @@ ROLE_ALIASES = {
     "side": "secondary",
 }
 
+TRAIT_CATEGORY_ALIASES = {
+    "personality": "personality",
+    "personality trait": "personality",
+    "personality traits": "personality",
+    "character trait": "personality",
+    "character traits": "personality",
+    "characteristic": "personality",
+    "trait": "personality",
+    "appearance": "appearance",
+    "physical appearance": "appearance",
+    "looks": "appearance",
+    "age": "age",
+    "gender": "gender",
+    "sex": "gender",
+    "occupation": "occupation",
+    "job": "occupation",
+    "profession": "occupation",
+    "ability": "ability",
+    "abilities": "ability",
+    "skill": "ability",
+    "skills": "ability",
+    "power": "ability",
+    "powers": "ability",
+    "talent": "ability",
+    "talents": "ability",
+    "relationship": "relationship",
+    "relationships": "relationship",
+    "relation": "relationship",
+    "relations": "relationship",
+    "family": "relationship",
+    "other": "other",
+}
+
 # Fold common Arabic/Persian letter variants so duplicates are matched reliably.
 _CHAR_TRANSLATION = str.maketrans({"ي": "ی", "ك": "ک", "ة": "ه", "ۀ": "ه"})
 _DIACRITICS = re.compile(r"[\u064b-\u065f\u0670]")
@@ -110,6 +143,100 @@ def _clean_aliases(value: Any, name: str) -> list[str]:
     return aliases
 
 
+def _trait_key(trait: Mapping[str, str]) -> tuple[str, str]:
+    """Return the category/value identity used to deduplicate traits."""
+    return trait["category"], normalize_name(trait["value"])
+
+
+def _clean_trait_category(value: Any) -> str:
+    """Map a model-provided category to the canonical English category."""
+    if not isinstance(value, str):
+        return "other"
+    key = value.strip().casefold().replace("_", " ").replace("-", " ")
+    key = _WHITESPACE.sub(" ", key).strip()
+    return TRAIT_CATEGORY_ALIASES.get(key, "other")
+
+
+def _clean_trait_value(value: Any) -> str:
+    """Return a non-empty trait value, accepting numbers for fields such as age."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return ""
+
+
+def _clean_trait_evidence(value: Any) -> str:
+    """Return a short evidence quote, or an empty string when absent."""
+    if isinstance(value, str):
+        return value.strip()
+    return ""
+
+
+def _clean_traits(value: Any) -> list[dict[str, str]]:
+    """Validate, normalize, and deduplicate a character's traits.
+
+    Traits without a value and a textual evidence quote are skipped. Evidence
+    is never invented by this layer.
+    """
+    if not isinstance(value, list):
+        return []
+
+    traits: list[dict[str, str]] = []
+    index_by_key: dict[tuple[str, str], int] = {}
+
+    for index, item in enumerate(value, start=1):
+        if not isinstance(item, dict):
+            logger.warning("Skipping trait #%d: expected an object.", index)
+            continue
+
+        trait = {
+            "category": _clean_trait_category(item.get("category")),
+            "value": _clean_trait_value(item.get("value")),
+            "evidence": _clean_trait_evidence(item.get("evidence")),
+        }
+        if not trait["value"] or not trait["evidence"]:
+            logger.warning(
+                "Skipping trait #%d: both value and evidence are required.",
+                index,
+            )
+            continue
+
+        key = _trait_key(trait)
+        if key in index_by_key:
+            existing = traits[index_by_key[key]]
+            if len(trait["evidence"]) > len(existing["evidence"]):
+                existing["evidence"] = trait["evidence"]
+            continue
+
+        index_by_key[key] = len(traits)
+        traits.append(trait)
+
+    return traits
+
+
+def _merge_traits(
+    primary: list[dict[str, str]],
+    secondary: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Merge trait lists while preserving order and the strongest evidence."""
+    merged: list[dict[str, str]] = []
+    index_by_key: dict[tuple[str, str], int] = {}
+
+    for trait in [*primary, *secondary]:
+        key = _trait_key(trait)
+        existing_index = index_by_key.get(key)
+        if existing_index is not None:
+            existing = merged[existing_index]
+            if len(trait["evidence"]) > len(existing["evidence"]):
+                existing["evidence"] = trait["evidence"]
+            continue
+        index_by_key[key] = len(merged)
+        merged.append(trait)
+
+    return merged
+
+
 def validate_characters(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Validate the raw payload and return clean character dictionaries.
 
@@ -143,6 +270,7 @@ def validate_characters(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "role": _clean_role(item.get("role")),
                 "description": description,
                 "aliases": _clean_aliases(item.get("aliases"), name),
+                "traits": _clean_traits(item.get("traits")),
             }
         )
 
@@ -153,12 +281,13 @@ def dedupe_characters(characters: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Merge characters whose names or aliases refer to the same entity.
 
     The first occurrence is kept; later duplicates enrich its role,
-    description, and alias list. Input order is preserved.
+    description, aliases, and traits. Input order is preserved.
     """
     merged: list[dict[str, Any]] = []
     index_by_key: dict[str, int] = {}
 
     for character in characters:
+        character.setdefault("traits", [])
         aliases = character.get("aliases", [])
         keys = {normalize_name(character["name"])}
         keys.update(normalize_name(alias) for alias in aliases)
@@ -180,6 +309,10 @@ def dedupe_characters(characters: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
             combined = [*target["aliases"], character["name"], *character["aliases"]]
             target["aliases"] = _clean_aliases(combined, target["name"])
+            target["traits"] = _merge_traits(
+                target.get("traits", []),
+                character.get("traits", []),
+            )
 
         index_by_key[normalize_name(target["name"])] = match_index
         for alias in target["aliases"]:
@@ -190,3 +323,53 @@ def dedupe_characters(characters: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if len(merged) != len(characters):
         logger.info("Merged %d duplicate character(s).", len(characters) - len(merged))
     return merged
+
+
+def _mentions_name(value: str, name: str) -> bool:
+    """Return whether ``value`` contains ``name`` as a whole word or phrase."""
+    if not name:
+        return False
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", value) is not None
+
+
+def link_relationship_traits(
+    characters: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Drop relationship traits that do not name another extracted character.
+
+    The model is instructed to reference known characters by name. This layer
+    enforces that contract on a best-effort basis so the API never emits
+    relationships to people who are absent from the result.
+    """
+    known_names: set[str] = set()
+    for character in characters:
+        known_names.add(normalize_name(character["name"]))
+        known_names.update(
+            normalize_name(alias) for alias in character.get("aliases", [])
+        )
+    known_names.discard("")
+
+    for character in characters:
+        own_names = {normalize_name(character["name"])}
+        own_names.update(
+            normalize_name(alias) for alias in character.get("aliases", [])
+        )
+        other_names = known_names - own_names
+
+        kept: list[dict[str, str]] = []
+        for trait in character.get("traits", []):
+            if trait["category"] != "relationship":
+                kept.append(trait)
+                continue
+
+            value_key = normalize_name(trait["value"])
+            if any(_mentions_name(value_key, name) for name in other_names):
+                kept.append(trait)
+            else:
+                logger.info(
+                    'Dropped relationship trait without a known character: "%s".',
+                    trait["value"],
+                )
+        character["traits"] = kept
+
+    return characters
