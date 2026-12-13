@@ -71,7 +71,7 @@ Then edit `.env` and add your key:
 
 ```dotenv
 OPENAI_API_KEY=sk-your-key-here
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_MODEL=gpt-6-luna
 ```
 
 ## Usage
@@ -158,7 +158,7 @@ All settings come from `.env` (environment variables take precedence).
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | Yes | - | API key for OpenAI or a compatible service. |
-| `OPENAI_MODEL` | No | `gpt-4o-mini` | Model used for extraction. |
+| `OPENAI_MODEL` | No | `gpt-6-luna` | Model used for extraction (GPT-6 Luna). |
 | `PROVIDER` | No | `openai` | Provider label for the OpenAI-compatible endpoint. |
 | `OPENAI_BASE_URL` | No | OpenAI default | Base URL for an OpenAI-compatible API. |
 | `OPENAI_TIMEOUT` | No | `60` | Request timeout in seconds. |
