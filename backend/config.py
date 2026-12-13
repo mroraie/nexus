@@ -20,6 +20,7 @@ class Settings:
 
     api_key: str
     model: str = "gpt-4o-mini"
+    provider: str = "openai"
     base_url: str | None = None
     timeout: float = 60.0
     max_retries: int = 2
@@ -67,6 +68,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
     return Settings(
         api_key=api_key,
         model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-4o-mini",
+        provider=os.getenv("PROVIDER", "").strip() or "openai",
         base_url=os.getenv("OPENAI_BASE_URL", "").strip() or None,
         timeout=timeout,
         max_retries=_read_int("OPENAI_MAX_RETRIES", 2, allow_zero=True),

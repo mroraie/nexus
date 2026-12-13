@@ -27,6 +27,11 @@ def build_client(settings: Settings) -> OpenAI:
 def request_completion(settings: Settings, prompt: str) -> str:
     """Send the prompt to the model and return the raw text response."""
     client = build_client(settings)
+    logger.debug(
+        "Using OpenAI-compatible provider %r with model %r.",
+        settings.provider,
+        settings.model,
+    )
     request: dict[str, Any] = {
         "model": settings.model,
         "messages": [{"role": "user", "content": prompt}],
