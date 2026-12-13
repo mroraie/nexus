@@ -135,6 +135,20 @@ class ValidateCharactersTests(unittest.TestCase):
         self.assertEqual(characters[1]["aliases"], [])
         self.assertEqual(characters[1]["traits"], [])
 
+    def test_generic_references_are_not_kept_as_aliases(self) -> None:
+        payload = {
+            "characters": [
+                {
+                    "name": "Elara",
+                    "aliases": ["he", "her brother", "the old man", "Ellie"],
+                }
+            ]
+        }
+
+        aliases = validate_characters(payload)[0]["aliases"]
+
+        self.assertEqual(aliases, ["Ellie"])
+
     def test_trait_categories_are_canonicalized(self) -> None:
         payload = {
             "characters": [
@@ -375,6 +389,164 @@ class DedupeCharactersTests(unittest.TestCase):
         result = dedupe_characters(characters)
 
         self.assertEqual([character["name"] for character in result], ["Elara", "Finn", "Mira"])
+
+    def test_english_name_variants_are_merged(self) -> None:
+        characters = [
+            make_character("Mohammad Ahmadi", role="main"),
+            make_character("Mr. Ahmadi"),
+            make_character("Mohammad"),
+            make_character("Ahmadi"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["name"], "Mohammad Ahmadi")
+        self.assertEqual(result[0]["role"], "main")
+        self.assertEqual(
+            set(result[0]["aliases"]),
+            {"Mr. Ahmadi", "Mohammad", "Ahmadi"},
+        )
+
+    def test_persian_name_variants_are_merged(self) -> None:
+        characters = [
+            make_character("محمد احمدی", role="main"),
+            make_character("آقای احمدی"),
+            make_character("محمد"),
+            make_character("احمدی"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["name"], "محمد احمدی")
+        self.assertEqual(
+            set(result[0]["aliases"]),
+            {"آقای احمدی", "محمد", "احمدی"},
+        )
+
+    def test_validation_and_dedupe_resolve_name_variants_together(self) -> None:
+        payload = {
+            "characters": [
+                {"name": "محمد احمدی", "role": "main"},
+                {"name": "آقای احمدی"},
+                {"name": "محمد"},
+                {"name": "احمدی"},
+            ]
+        }
+
+        result = dedupe_characters(validate_characters(payload))
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["name"], "محمد احمدی")
+
+    def test_shared_first_name_alias_does_not_merge_distinct_people(self) -> None:
+        characters = [
+            make_character("Mohammad Ahmadi", aliases=["Mohammad"]),
+            make_character("Mohammad Rezaei", aliases=["Mohammad"]),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual([character["name"] for character in result], [
+            "Mohammad Ahmadi",
+            "Mohammad Rezaei",
+        ])
+
+    def test_shared_surname_alias_does_not_merge_siblings(self) -> None:
+        characters = [
+            make_character("John Smith", aliases=["Smith"]),
+            make_character("Jane Smith", aliases=["Smith"]),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual([character["name"] for character in result], [
+            "John Smith",
+            "Jane Smith",
+        ])
+
+    def test_ambiguous_surname_is_not_merged(self) -> None:
+        characters = [
+            make_character("Mohammad Ahmadi"),
+            make_character("Sara Ahmadi"),
+            make_character("Ahmadi"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 3)
+
+    def test_gender_clue_resolves_a_shared_surname(self) -> None:
+        characters = [
+            make_character(
+                "Mohammad Ahmadi",
+                traits=[make_trait("gender", "male", "he")],
+            ),
+            make_character(
+                "Sara Ahmadi",
+                traits=[make_trait("gender", "female", "she")],
+            ),
+            make_character("Mr. Ahmadi"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(
+            [character["name"] for character in result],
+            ["Mohammad Ahmadi", "Sara Ahmadi"],
+        )
+        self.assertIn("Mr. Ahmadi", result[0]["aliases"])
+
+    def test_title_like_surnames_are_preserved(self) -> None:
+        characters = [
+            make_character("Martin Luther King"),
+            make_character("Martin Luther"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual([character["name"] for character in result], [
+            "Martin Luther King",
+            "Martin Luther",
+        ])
+
+    def test_conflicting_titles_do_not_merge_partial_names(self) -> None:
+        characters = [
+            make_character("Dr. Smith"),
+            make_character("Mrs. Smith"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 2)
+
+    def test_explicit_middle_name_alias_merges(self) -> None:
+        characters = [
+            make_character(
+                "Mohammad Ahmadi",
+                aliases=["Mohammad Ali Ahmadi"],
+            ),
+            make_character("Mohammad Ali Ahmadi"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["name"], "Mohammad Ali Ahmadi")
+        self.assertIn("Mohammad Ahmadi", result[0]["aliases"])
+
+    def test_most_complete_name_becomes_canonical(self) -> None:
+        characters = [
+            make_character("Ahmadi"),
+            make_character("Mohammad Ahmadi"),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["name"], "Mohammad Ahmadi")
+        self.assertIn("Ahmadi", result[0]["aliases"])
 
 
 class LinkRelationshipTraitsTests(unittest.TestCase):

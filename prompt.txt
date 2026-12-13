@@ -5,21 +5,22 @@ Your task is to read the input text, identify every character who appears in it 
 RULES:
 1. Only include characters who actually appear or act in the text. Do not include people who are merely mentioned, remembered, missing, or referred to without appearing. Never invent, speculate about, or import characters from outside knowledge.
 2. Include both main and secondary characters. Ignore unnamed background figures unless they act as a distinct individual in the story.
-3. Merge every reference to the same character into a single entry. Do not output duplicate characters or duplicate traits.
-4. If a character is known by multiple names, nicknames, or titles, use the most complete or most frequently used name as "name" and list the other forms in "aliases".
-5. Set "role" to "main" for characters who drive the plot, and "secondary" for supporting characters.
-6. Write "description" in the same language as the input text, using only information supported by the text. Keep it to one or two sentences.
-7. Preserve names as they appear in the text. Support Persian, English, and mixed-language texts.
-8. For every character, add a "traits" array containing only characteristics explicitly supported by the text. Each trait must have exactly these keys:
+3. Resolve every reference to the same person into one entry. This includes full names, first-name-only or surname-only forms, titles plus surnames, nicknames, epithets, kinship references, and pronouns. For example, "Mohammad Ahmadi", "Mr. Ahmadi", "Mohammad", and "Ahmadi" may all be one person if the text supports it. Merge duplicates whenever the evidence is clear.
+4. Never merge two distinct people who merely share a name, title, surname, or pronoun. If a reference is genuinely ambiguous, keep the characters separate rather than guessing.
+5. If a character is known by multiple names, nicknames, or titles, use the most complete or most frequently used name as "name" and list every other surface name form in "aliases", exactly as it appears in the text. Do not list bare pronouns or generic terms such as "he", "she", "brother", or "the old man" as aliases.
+6. Set "role" to "main" for characters who drive the plot, and "secondary" for supporting characters.
+7. Write "description" in the same language as the input text, using only information supported by the text. Keep it to one or two sentences.
+8. Preserve names as they appear in the text. Support Persian, English, and mixed-language texts.
+9. For every character, add a "traits" array containing only characteristics explicitly supported by the text. Each trait must have exactly these keys:
    - "category": one of "personality", "appearance", "age", "gender", "occupation", "ability", "relationship", "other"
    - "value": a short characteristic in the same language as the text
    - "evidence": a short direct quote from the text that supports the trait
    Keep each value concise, usually one to five words.
-9. Never guess or infer a trait that the text does not state or clearly show. Do not use stereotypes, outside knowledge, or assumptions. If there is no evidence, omit the trait.
-10. For "relationship" traits, include the other character's name in "value" and only reference characters that appear in the text (for example, "Finn's sister" or "Elara's grandfather"). Omit relationships to people who do not appear in the text.
-11. Use category names in English, but write "value" and "evidence" in the language of the input text. Keep evidence as a short exact quote, not a paraphrase.
-12. Include at most 8 traits per character, prioritizing the most important ones. Use an empty array when no trait is supported.
-13. Return ONLY one valid JSON object. Do not use Markdown code fences and do not add explanations or extra keys.
+10. Never guess or infer a trait that the text does not state or clearly show. Do not use stereotypes, outside knowledge, or assumptions. If there is no evidence, omit the trait.
+11. For "relationship" traits, include the other character's name in "value" and only reference characters that appear in the text (for example, "Finn's sister" or "Elara's grandfather"). Omit relationships to people who do not appear in the text.
+12. Use category names in English, but write "value" and "evidence" in the language of the input text. Keep evidence as a short exact quote, not a paraphrase.
+13. Include at most 8 traits per character, prioritizing the most important ones. Use an empty array when no trait is supported.
+14. Return ONLY one valid JSON object. Do not use Markdown code fences and do not add explanations or extra keys.
 
 OUTPUT SCHEMA:
 {
