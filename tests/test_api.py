@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.api import app
+from backend.api import TraitCategory, app
+from backend.characters import TRAIT_CATEGORY_ALIASES
 from backend.errors import ConfigError, ExtractionError, InputError
 
 SAMPLE_CHARACTERS = [
@@ -16,12 +17,31 @@ SAMPLE_CHARACTERS = [
         "role": "main",
         "description": "The young heroine.",
         "aliases": ["Ellie"],
+        "traits": [
+            {
+                "category": "personality",
+                "value": "brave",
+                "evidence": "Elara laughed and walked on.",
+            },
+            {
+                "category": "relationship",
+                "value": "Finn's sister",
+                "evidence": "her younger brother, Finn",
+            },
+        ],
     },
     {
         "name": "Finn",
         "role": "secondary",
         "description": "Elara's younger brother.",
         "aliases": [],
+        "traits": [
+            {
+                "category": "relationship",
+                "value": "Elara's brother",
+                "evidence": "her younger brother, Finn",
+            }
+        ],
     },
 ]
 
@@ -34,6 +54,12 @@ class ApiTests(unittest.TestCase):
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_trait_categories_match_the_validation_layer(self) -> None:
+        self.assertEqual(
+            set(TraitCategory.__args__),
+            set(TRAIT_CATEGORY_ALIASES.values()),
+        )
 
     @patch("backend.api.extract_from_text", return_value=SAMPLE_CHARACTERS)
     def test_extract_returns_characters(self, extract_mock) -> None:

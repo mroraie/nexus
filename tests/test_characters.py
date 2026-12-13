@@ -1,4 +1,4 @@
-"""Tests for character parsing, validation, and de-duplication."""
+"""Tests for character parsing, validation, normalization, and de-duplication."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import unittest
 
 from backend.characters import (
     dedupe_characters,
+    link_relationship_traits,
     normalize_name,
     parse_model_json,
     validate_characters,
@@ -13,11 +14,21 @@ from backend.characters import (
 from backend.errors import ValidationError
 
 
+def make_trait(
+    category: str = "personality",
+    value: str = "brave",
+    evidence: str = "Elara laughed.",
+) -> dict:
+    """Build a trait dictionary for tests."""
+    return {"category": category, "value": value, "evidence": evidence}
+
+
 def make_character(
     name: str,
     role: str = "secondary",
     description: str = "",
     aliases: list[str] | None = None,
+    traits: list[dict] | None = None,
 ) -> dict:
     """Build a character dictionary for tests."""
     return {
@@ -25,6 +36,7 @@ def make_character(
         "role": role,
         "description": description,
         "aliases": aliases or [],
+        "traits": traits or [],
     }
 
 
@@ -76,6 +88,18 @@ class ValidateCharactersTests(unittest.TestCase):
                     "role": "protagonist",
                     "description": " The heroine. ",
                     "aliases": ["Ellie", "Elara", "  "],
+                    "traits": [
+                        {
+                            "category": "Personality",
+                            "value": " brave ",
+                            "evidence": " Elara laughed. ",
+                        },
+                        {
+                            "category": "mystery",
+                            "value": "curious",
+                            "evidence": "She wondered.",
+                        },
+                    ],
                 },
                 {
                     "name": "Finn",
@@ -92,8 +116,127 @@ class ValidateCharactersTests(unittest.TestCase):
         self.assertEqual(characters[0]["role"], "main")
         self.assertEqual(characters[0]["description"], "The heroine.")
         self.assertEqual(characters[0]["aliases"], ["Ellie"])
+        self.assertEqual(
+            characters[0]["traits"],
+            [
+                {
+                    "category": "personality",
+                    "value": "brave",
+                    "evidence": "Elara laughed.",
+                },
+                {
+                    "category": "other",
+                    "value": "curious",
+                    "evidence": "She wondered.",
+                },
+            ],
+        )
         self.assertEqual(characters[1]["role"], "secondary")
         self.assertEqual(characters[1]["aliases"], [])
+        self.assertEqual(characters[1]["traits"], [])
+
+    def test_trait_categories_are_canonicalized(self) -> None:
+        payload = {
+            "characters": [
+                {
+                    "name": "Elara",
+                    "traits": [
+                        make_trait("physical appearance", "dark hair", "Her dark hair."),
+                        make_trait("job", "cartographer", "She drew maps."),
+                        make_trait("skills", "mapping", "She drew maps."),
+                        make_trait("family", "Finn's sister", "Her brother, Finn."),
+                        make_trait("personality trait", "brave", "She walked on."),
+                        make_trait("mystery", "secretive", "She told no one."),
+                    ],
+                }
+            ]
+        }
+
+        categories = [
+            trait["category"]
+            for trait in validate_characters(payload)[0]["traits"]
+        ]
+
+        self.assertEqual(
+            categories,
+            [
+                "appearance",
+                "occupation",
+                "ability",
+                "relationship",
+                "personality",
+                "other",
+            ],
+        )
+
+    def test_traits_are_deduplicated_with_the_strongest_evidence(self) -> None:
+        payload = {
+            "characters": [
+                {
+                    "name": "Elara",
+                    "traits": [
+                        make_trait("occupation", "cartographer", "She drew maps."),
+                        make_trait(
+                            "job",
+                            "Cartographer",
+                            "She drew every map in the region.",
+                        ),
+                        make_trait("age", 42, "She was forty-two."),
+                    ],
+                }
+            ]
+        }
+
+        traits = validate_characters(payload)[0]["traits"]
+
+        self.assertEqual(
+            traits,
+            [
+                {
+                    "category": "occupation",
+                    "value": "cartographer",
+                    "evidence": "She drew every map in the region.",
+                },
+                {
+                    "category": "age",
+                    "value": "42",
+                    "evidence": "She was forty-two.",
+                },
+            ],
+        )
+
+    def test_traits_without_value_or_evidence_are_skipped(self) -> None:
+        payload = {
+            "characters": [
+                {
+                    "name": "Elara",
+                    "traits": [
+                        "not an object",
+                        {"category": "ability", "value": "mapping", "evidence": ""},
+                        {"category": "ability", "value": "", "evidence": "She drew maps."},
+                        make_trait("ability", "mapping", "She drew maps."),
+                    ],
+                }
+            ]
+        }
+
+        traits = validate_characters(payload)[0]["traits"]
+
+        self.assertEqual(
+            traits,
+            [
+                {
+                    "category": "ability",
+                    "value": "mapping",
+                    "evidence": "She drew maps.",
+                }
+            ],
+        )
+
+    def test_traits_must_be_a_list(self) -> None:
+        payload = {"characters": [{"name": "Elara", "traits": "brave"}]}
+
+        self.assertEqual(validate_characters(payload)[0]["traits"], [])
 
     def test_unknown_role_defaults_to_secondary(self) -> None:
         characters = validate_characters(
@@ -161,6 +304,56 @@ class DedupeCharactersTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["aliases"], ["Ellie"])
 
+    def test_duplicate_characters_merge_traits(self) -> None:
+        characters = [
+            make_character(
+                "Elara",
+                traits=[
+                    make_trait("personality", "brave", "Elara laughed."),
+                    make_trait(
+                        "relationship",
+                        "Finn's sister",
+                        "her younger brother, Finn",
+                    ),
+                ],
+            ),
+            make_character(
+                "elara",
+                role="main",
+                traits=[
+                    make_trait(
+                        "personality",
+                        "Brave",
+                        "Elara climbed the stairs alone.",
+                    ),
+                    make_trait("appearance", "dark hair", "her dark hair"),
+                ],
+            ),
+        ]
+
+        result = dedupe_characters(characters)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(result[0]["traits"]), 3)
+        self.assertEqual(
+            result[0]["traits"][0]["evidence"],
+            "Elara climbed the stairs alone.",
+        )
+        self.assertEqual(result[0]["traits"][1]["category"], "relationship")
+        self.assertEqual(result[0]["traits"][2]["category"], "appearance")
+
+    def test_characters_without_traits_are_supported(self) -> None:
+        characters = [
+            {
+                "name": "Elara",
+                "role": "secondary",
+                "description": "",
+                "aliases": [],
+            }
+        ]
+
+        self.assertEqual(dedupe_characters(characters)[0]["traits"], [])
+
     def test_persian_name_variants_are_merged(self) -> None:
         characters = [
             make_character("علي", role="main"),
@@ -182,6 +375,125 @@ class DedupeCharactersTests(unittest.TestCase):
         result = dedupe_characters(characters)
 
         self.assertEqual([character["name"] for character in result], ["Elara", "Finn", "Mira"])
+
+
+class LinkRelationshipTraitsTests(unittest.TestCase):
+    def test_relationships_to_known_characters_are_kept(self) -> None:
+        characters = [
+            make_character(
+                "Elara",
+                traits=[
+                    make_trait(
+                        "relationship",
+                        "Finn's sister",
+                        "her younger brother, Finn",
+                    ),
+                    make_trait(
+                        "relationship",
+                        "a stranger's daughter",
+                        "the stranger's daughter",
+                    ),
+                    make_trait("personality", "brave", "She walked on."),
+                ],
+            ),
+            make_character("Finn"),
+        ]
+
+        result = link_relationship_traits(characters)
+
+        self.assertEqual(
+            [trait["value"] for trait in result[0]["traits"]],
+            ["Finn's sister", "brave"],
+        )
+        self.assertEqual(result[1]["traits"], [])
+
+    def test_relationship_values_may_reference_an_alias(self) -> None:
+        characters = [
+            make_character(
+                "Elara",
+                traits=[
+                    make_trait(
+                        "relationship",
+                        "Finny's sister",
+                        "her brother, Finny",
+                    )
+                ],
+            ),
+            make_character("Finn", aliases=["Finny"]),
+        ]
+
+        result = link_relationship_traits(characters)
+
+        self.assertEqual(result[0]["traits"][0]["value"], "Finny's sister")
+
+    def test_self_only_relationships_are_dropped(self) -> None:
+        characters = [
+            make_character(
+                "Elara",
+                traits=[
+                    make_trait(
+                        "relationship",
+                        "Elara's reflection",
+                        "her own reflection",
+                    )
+                ],
+            )
+        ]
+
+        self.assertEqual(link_relationship_traits(characters)[0]["traits"], [])
+
+    def test_short_aliases_do_not_match_inside_other_names(self) -> None:
+        characters = [
+            make_character(
+                "Elara",
+                traits=[
+                    make_trait(
+                        "relationship",
+                        "Elara's reflection",
+                        "her own reflection",
+                    )
+                ],
+            ),
+            make_character("Finn", aliases=["El"]),
+        ]
+
+        self.assertEqual(link_relationship_traits(characters)[0]["traits"], [])
+
+    def test_names_inside_unrelated_words_do_not_link(self) -> None:
+        characters = [
+            make_character(
+                "Elara",
+                traits=[
+                    make_trait(
+                        "relationship",
+                        "Finnish tradition",
+                        "a Finnish tradition",
+                    )
+                ],
+            ),
+            make_character("Finn"),
+        ]
+
+        self.assertEqual(link_relationship_traits(characters)[0]["traits"], [])
+
+    def test_persian_relationships_are_linked(self) -> None:
+        characters = [
+            make_character(
+                "نگار",
+                traits=[
+                    make_trait(
+                        "relationship",
+                        "خواهر آرش",
+                        "خواهر آرش بود.",
+                    )
+                ],
+            ),
+            make_character("آرش"),
+        ]
+
+        result = link_relationship_traits(characters)
+
+        self.assertEqual(result[0]["traits"][0]["value"], "خواهر آرش")
 
 
 if __name__ == "__main__":
