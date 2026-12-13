@@ -18,8 +18,9 @@ A lightweight AI-powered character extractor built with Python and the OpenAI AP
 - Saves the final result to `output.json`.
 - Keeps the model prompt in a separate `prompt.txt` file.
 - Handles API, file, configuration, and JSON validation errors with friendly messages.
+- Exposes character extraction through a small FastAPI service.
+- Includes a local frontend on port 4000 that proxies to the backend and stays out of Git.
 - Modular backend that is ready for future phases.
-- `frontend/` is reserved for a separate frontend and ignored by Git.
 
 ## Project Structure
 
@@ -30,15 +31,17 @@ nexus/
 │       └── ci.yml
 ├── backend/
 │   ├── __init__.py
+│   ├── api.py           # FastAPI endpoints and HTTP error mapping
 │   ├── characters.py    # JSON parsing, validation, normalization, de-duplication
 │   ├── client.py        # OpenAI-compatible API calls and API error handling
 │   ├── config.py        # .env loading and validation
 │   ├── errors.py        # Project-specific exceptions
 │   ├── files.py         # UTF-8 input/prompt reading and JSON output
-│   └── pipeline.py      # Phase 1 orchestration
+│   └── pipeline.py      # Reusable extraction service and CLI orchestration
 ├── tests/
+│   ├── test_api.py
 │   └── test_characters.py
-├── frontend/            # Reserved, ignored by Git
+├── frontend/            # Local UI on port 4000 (ignored by Git)
 ├── .env.example
 ├── .gitignore
 ├── input.txt            # Sample input text
@@ -100,6 +103,30 @@ python main.py --verbose
 python main.py --help
 ```
 
+## HTTP API
+
+Start the API server:
+
+```bash
+python -m backend.api
+```
+
+It listens on `API_HOST:API_PORT` (default `127.0.0.1:8000`) and exposes:
+
+- `GET /api/health` → `{"status": "ok"}`
+- `POST /api/extract` with `{"text": "..."}` → `{"characters": [...]}`
+
+Example:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/extract \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Elara met Finn at the old tower."}'
+```
+
+Interactive API documentation is available at
+<http://127.0.0.1:8000/docs>.
+
 ## Output Format
 
 `output.json` contains a single `characters` array. Each character has a
@@ -132,10 +159,14 @@ All settings come from `.env` (environment variables take precedence).
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | Yes | - | API key for OpenAI or a compatible service. |
 | `OPENAI_MODEL` | No | `gpt-4o-mini` | Model used for extraction. |
+| `PROVIDER` | No | `openai` | Provider label for the OpenAI-compatible endpoint. |
 | `OPENAI_BASE_URL` | No | OpenAI default | Base URL for an OpenAI-compatible API. |
 | `OPENAI_TIMEOUT` | No | `60` | Request timeout in seconds. |
 | `OPENAI_MAX_RETRIES` | No | `2` | Retries for transient API errors. |
 | `MAX_INPUT_CHARS` | No | `50000` | Maximum accepted input size. |
+| `API_HOST` | No | `127.0.0.1` | HTTP API bind address. |
+| `API_PORT` | No | `8000` | HTTP API port. |
+| `CORS_ORIGINS` | No | `http://localhost:4000,http://127.0.0.1:4000` | Allowed browser origins for direct API access. |
 
 ## Prompt
 
@@ -146,8 +177,8 @@ appends the text at the end and logs a warning.
 
 ## Running Tests
 
-Unit tests cover JSON parsing, validation, normalization, and de-duplication.
-They do not call the API and need no key.
+Unit tests cover JSON parsing, validation, normalization, de-duplication, and
+the HTTP API. They do not call the external API and need no key.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -170,13 +201,35 @@ checks that the CLI starts correctly.
   surrounding prose are tolerated, and invalid character entries are skipped
   with warnings.
 - Duplicate characters are merged using normalized names and aliases.
+- The HTTP API maps invalid input to `400`, model/extraction failures to `502`,
+  and configuration failures to `500` without exposing credentials.
 
 ## Frontend
 
-The `frontend/` directory is intentionally listed in `.gitignore`. Build the
-frontend there without mixing it into the backend history. Because it is
-ignored by the root repository, the frontend should have its own Git repository
-if you want to version-control it separately.
+A small local UI lives in `frontend/`, which is intentionally listed in
+`.gitignore` and is not part of this repository. It runs on port **4000** and
+proxies every `/api/*` request to the backend, so no extraction logic or
+credentials reach the browser.
+
+Start the backend in one terminal:
+
+```bash
+source .venv/bin/activate
+python -m backend.api
+```
+
+Start the frontend in another:
+
+```bash
+source .venv/bin/activate
+python frontend/server.py
+```
+
+Open <http://localhost:4000>.
+
+Frontend settings are read from `frontend/.env` (`FRONTEND_HOST`,
+`FRONTEND_PORT`, and `API_BASE_URL`). Because the folder is ignored, version it
+in a separate Git repository if needed.
 
 ## Extending for Future Phases
 
@@ -184,8 +237,7 @@ if you want to version-control it separately.
 - Adjust the output schema or matching rules in `backend/characters.py`.
 - Add new pipeline steps in `backend/pipeline.py` (for example relationships,
   summaries, or chapter analysis).
-- Add a web API or CLI commands around `backend/pipeline.py` without rewriting
-  the extraction logic.
+- Extend the HTTP API in `backend/api.py` without duplicating extraction logic.
 
 ## License
 
