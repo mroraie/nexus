@@ -1,5 +1,7 @@
 # Nexus
 
+[![CI](https://github.com/mroraie/nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/mroraie/nexus/actions/workflows/ci.yml)
+
 A lightweight AI-powered character extractor built with Python and the OpenAI API.
 
 **Phase 1** reads a UTF-8 text file, asks an OpenAI model to identify every main and secondary character, validates and de-duplicates the result, and saves it as JSON.
@@ -23,6 +25,9 @@ A lightweight AI-powered character extractor built with Python and the OpenAI AP
 
 ```text
 nexus/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── backend/
 │   ├── __init__.py
 │   ├── characters.py    # JSON parsing, validation, normalization, de-duplication
@@ -147,6 +152,13 @@ They do not call the API and need no key.
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## Continuous Integration
+
+The GitHub Actions workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+runs the unit tests on Python 3.10 through 3.14 for every push to `main`, every
+pull request, and manual dispatches. It also compiles the Python sources and
+checks that the CLI starts correctly.
 
 ## Error Handling
 
