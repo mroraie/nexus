@@ -2,17 +2,19 @@
 
 [![CI](https://github.com/mroraie/nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/mroraie/nexus/actions/workflows/ci.yml)
 
-A lightweight AI-powered character extractor built with Python and the OpenAI API.
+A lightweight AI-powered character and trait extractor built with Python and the OpenAI API.
 
-**Phase 1** reads a UTF-8 text file, asks an OpenAI model to identify every main and secondary character, validates and de-duplicates the result, and saves it as JSON.
+**Phase 1** reads a UTF-8 text file, asks an OpenAI model to identify every main and secondary character, assigns evidence-backed traits, validates and de-duplicates the result, and saves it as JSON.
 
 ## Features
 
 - Reads UTF-8 input from `input.txt`.
 - Loads the API key from `.env`.
 - Extracts both main and secondary characters.
+- Assigns evidence-backed traits in categories such as personality, appearance, age, gender, occupation, ability, and relationships.
+- Rejects traits without textual evidence and relationship traits that do not name another extracted character.
 - De-duplicates characters by name and alias, including Persian/Arabic letter variants.
-- Avoids inventing characters: the prompt strictly limits results to the source text.
+- Avoids inventing characters or traits: the prompt strictly limits results to the source text.
 - Supports Persian, English, and mixed-language texts.
 - Requests and validates JSON, tolerating Markdown code fences if a provider adds them.
 - Saves the final result to `output.json`.
@@ -32,7 +34,7 @@ nexus/
 ├── backend/
 │   ├── __init__.py
 │   ├── api.py           # FastAPI endpoints and HTTP error mapping
-│   ├── characters.py    # JSON parsing, validation, normalization, de-duplication
+│   ├── characters.py    # JSON parsing, validation, traits, de-duplication, relationship linking
 │   ├── client.py        # OpenAI-compatible API calls and API error handling
 │   ├── config.py        # .env loading and validation
 │   ├── errors.py        # Project-specific exceptions
@@ -130,7 +132,8 @@ Interactive API documentation is available at
 ## Output Format
 
 `output.json` contains a single `characters` array. Each character has a
-canonical name, a role (`main` or `secondary`), a description, and aliases.
+canonical name, a role (`main` or `secondary`), a description, aliases, and an
+array of evidence-backed traits.
 
 ```json
 {
@@ -139,17 +142,58 @@ canonical name, a role (`main` or `secondary`), a description, and aliases.
       "name": "Elara",
       "role": "main",
       "description": "The young heroine who travels to the watchtower.",
-      "aliases": ["Ellie"]
+      "aliases": ["Ellie"],
+      "traits": [
+        {
+          "category": "personality",
+          "value": "brave",
+          "evidence": "Elara laughed and walked on."
+        },
+        {
+          "category": "relationship",
+          "value": "Finn's sister",
+          "evidence": "her younger brother, Finn"
+        }
+      ]
     },
     {
       "name": "Finn",
       "role": "secondary",
       "description": "Elara's younger brother, who keeps her secret.",
-      "aliases": []
+      "aliases": [],
+      "traits": [
+        {
+          "category": "relationship",
+          "value": "Elara's brother",
+          "evidence": "her younger brother, Finn"
+        }
+      ]
     }
   ]
 }
 ```
+
+### Trait Categories
+
+Every trait has a canonical English `category`, a `value` in the language of the
+source text, and a short `evidence` quote from that text. The supported
+categories are:
+
+| Category | Examples |
+| --- | --- |
+| `personality` | brave, secretive, kind |
+| `appearance` | dark hair, tall, wears a red cloak |
+| `age` | 42, a young girl, elderly |
+| `gender` | woman, man, non-binary |
+| `occupation` | cartographer, blacksmith, soldier |
+| `ability` | mapping, sword fighting, magic |
+| `relationship` | Finn's sister, Elara's grandfather |
+| `other` | a trait that does not fit another category |
+
+Traits without both a value and evidence are skipped. Relationship values must
+name another extracted character; relationships to people who never appear in
+the text are dropped. The model is asked for at most eight high-value traits per
+character.
 
 ## Configuration
 
@@ -170,15 +214,17 @@ All settings come from `.env` (environment variables take precedence).
 
 ## Prompt
 
-The model prompt is stored in `prompt.txt`. It uses the `{{TEXT}}` placeholder;
-Nexus replaces it with the contents of `input.txt` at runtime. You can edit the
-prompt without touching Python code. If the placeholder is missing, Nexus
-appends the text at the end and logs a warning.
+The model prompt is stored in `prompt.txt`. It defines the character rules,
+trait categories, evidence requirements, and JSON schema. It uses the `{{TEXT}}`
+placeholder; Nexus replaces it with the contents of `input.txt` at runtime. You
+can edit the prompt without touching Python code. If the placeholder is missing,
+Nexus appends the text at the end and logs a warning.
 
 ## Running Tests
 
-Unit tests cover JSON parsing, validation, normalization, de-duplication, and
-the HTTP API. They do not call the external API and need no key.
+Unit tests cover JSON parsing, validation, trait normalization and evidence
+requirements, de-duplication, relationship linking, and the HTTP API. They do
+not call the external API and need no key.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -200,6 +246,8 @@ checks that the CLI starts correctly.
 - Model output must be valid JSON with a `characters` array; Markdown fences and
   surrounding prose are tolerated, and invalid character entries are skipped
   with warnings.
+- Traits without a value or a textual evidence quote are skipped; relationship
+  traits that do not name another extracted character are dropped.
 - Duplicate characters are merged using normalized names and aliases.
 - The HTTP API maps invalid input to `400`, model/extraction failures to `502`,
   and configuration failures to `500` without exposing credentials.
@@ -235,8 +283,8 @@ in a separate Git repository if needed.
 
 - Change model/provider behavior in `backend/client.py`.
 - Adjust the output schema or matching rules in `backend/characters.py`.
-- Add new pipeline steps in `backend/pipeline.py` (for example relationships,
-  summaries, or chapter analysis).
+- Add new pipeline steps in `backend/pipeline.py` (for example summaries or
+  chapter analysis).
 - Extend the HTTP API in `backend/api.py` without duplicating extraction logic.
 
 ## License
