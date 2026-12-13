@@ -9,11 +9,13 @@ from typing import Any
 
 from .characters import dedupe_characters, parse_model_json, validate_characters
 from .client import request_completion
-from .config import load_settings
+from .config import PROJECT_ROOT, Settings, load_settings
 from .errors import InputError
 from .files import load_prompt, read_text, write_json
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_PROMPT_PATH = PROJECT_ROOT / "prompt.txt"
 
 
 @dataclass(frozen=True)
@@ -25,24 +27,44 @@ class RunPaths:
     output: Path
 
 
-def run(paths: RunPaths) -> list[dict[str, Any]]:
-    """Execute the extraction pipeline and return the extracted characters."""
-    settings = load_settings()
+def extract_from_text(
+    text: str,
+    prompt_path: Path = DEFAULT_PROMPT_PATH,
+    settings: Settings | None = None,
+) -> list[dict[str, Any]]:
+    """Extract characters from raw text without touching input or output files.
 
-    text = read_text(paths.input)
+    This is the reusable application service for both the CLI and the HTTP API.
+    """
+    if not text.strip():
+        raise InputError("Input text is empty.")
+
+    settings = settings or load_settings()
     if len(text) > settings.max_input_chars:
         raise InputError(
             f"Input is {len(text):,} characters, above the limit of "
             f"{settings.max_input_chars:,}. Shorten the text or raise MAX_INPUT_CHARS."
         )
-    logger.info("Loaded input text (%s characters).", f"{len(text):,}")
 
-    prompt = load_prompt(paths.prompt, text)
-    logger.info("Sending prompt to model %s ...", settings.model)
+    logger.info(
+        "Analyzing %s characters with model %s ...",
+        f"{len(text):,}",
+        settings.model,
+    )
+    prompt = load_prompt(prompt_path, text)
     raw_response = request_completion(settings, prompt)
-
     payload = parse_model_json(raw_response)
     characters = dedupe_characters(validate_characters(payload))
+    logger.info("Extracted %d character(s).", len(characters))
+    return characters
+
+
+def run(paths: RunPaths) -> list[dict[str, Any]]:
+    """Execute the file-based extraction pipeline for the CLI."""
+    text = read_text(paths.input)
+    logger.info("Loaded input text (%s characters).", f"{len(text):,}")
+
+    characters = extract_from_text(text, prompt_path=paths.prompt)
 
     write_json(paths.output, {"characters": characters})
     logger.info('Saved %d character(s) to "%s".', len(characters), paths.output)
