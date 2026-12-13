@@ -13,7 +13,7 @@ A lightweight AI-powered character and trait extractor built with Python and the
 - Extracts both main and secondary characters.
 - Assigns evidence-backed traits in categories such as personality, appearance, age, gender, occupation, ability, and relationships.
 - Rejects traits without textual evidence and relationship traits that do not name another extracted character.
-- De-duplicates characters by name and alias, including Persian/Arabic letter variants.
+- Resolves full names, first-name-only and surname-only forms, titles, and aliases to one character when the match is unambiguous, including Persian/Arabic letter variants.
 - Avoids inventing characters or traits: the prompt strictly limits results to the source text.
 - Supports Persian, English, and mixed-language texts.
 - Requests and validates JSON, tolerating Markdown code fences if a provider adds them.
@@ -195,6 +195,26 @@ name another extracted character; relationships to people who never appear in
 the text are dropped. The model is asked for at most eight high-value traits per
 character.
 
+### Character Resolution
+
+The model is instructed to resolve pronouns, kinship references, nicknames,
+titles, and partial names into a single character entry. The backend then runs a
+second, precision-first pass:
+
+- Exact multi-token name or alias matches are merged.
+- A one-token first name or surname is merged only when it points to a single
+  full-name candidate.
+- Titles such as `Mr.`, `Dr.`, `آقای`, and `خانم` are ignored for matching, but
+  are kept in `aliases` and used as gender hints.
+- Conflicting genders, conflicting titles, ambiguous surnames, and competing
+  full names prevent a merge. For example, `Mohammad Ahmadi`, `Sara Ahmadi`, and
+  `Ahmadi` stay separate because `Ahmadi` cannot be assigned safely.
+- The most complete name becomes the canonical `name`; every other resolved
+  form is preserved in `aliases`.
+
+Because a wrong merge is harder to notice than a missed merge, ambiguous
+references remain separate instead of being guessed.
+
 ## Configuration
 
 All settings come from `.env` (environment variables take precedence).
@@ -223,8 +243,8 @@ Nexus appends the text at the end and logs a warning.
 ## Running Tests
 
 Unit tests cover JSON parsing, validation, trait normalization and evidence
-requirements, de-duplication, relationship linking, and the HTTP API. They do
-not call the external API and need no key.
+requirements, name-variant resolution, relationship linking, and the HTTP API.
+They do not call the external API and need no key.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -248,7 +268,8 @@ checks that the CLI starts correctly.
   with warnings.
 - Traits without a value or a textual evidence quote are skipped; relationship
   traits that do not name another extracted character are dropped.
-- Duplicate characters are merged using normalized names and aliases.
+- Duplicate characters are merged using normalized names and aliases, with
+  precision guards for ambiguous first names, surnames, titles, and genders.
 - The HTTP API maps invalid input to `400`, model/extraction failures to `502`,
   and configuration failures to `500` without exposing credentials.
 
